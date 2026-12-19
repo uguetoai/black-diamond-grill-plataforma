@@ -124,6 +124,17 @@ function cifrar(clave, archivo) {
   fs.writeFileSync(archivo, JSON.stringify({ s: salt.toString('base64'), i: iv.toString('base64'), c: Buffer.concat([ct, tag]).toString('base64') }));
 }
 cifrar(env.BDG_PLATAFORMA_PASSWORD, 'data.enc.json');
+// Acceso por persona: cada quien desbloquea la clave interna con su propia clave (BDG_USERS = {"id":{"nombre","clave"}}).
+if (env.BDG_USERS) {
+  const usuarios = JSON.parse(env.BDG_USERS), out = {};
+  for (const [id, u] of Object.entries(usuarios)) {
+    const salt = crypto.randomBytes(16), iv = crypto.randomBytes(12);
+    const cip = crypto.createCipheriv('aes-256-gcm', crypto.pbkdf2Sync(u.clave, salt, 200000, 32, 'sha256'), iv);
+    const ct = Buffer.concat([cip.update(env.BDG_PLATAFORMA_PASSWORD), cip.final(), cip.getAuthTag()]);
+    out[id] = { nombre: u.nombre, s: salt.toString('base64'), i: iv.toString('base64'), c: ct.toString('base64') };
+  }
+  fs.writeFileSync('acceso.json', JSON.stringify(out));
+}
 // Acceso de agente (Arianna): misma data, clave propia que se puede cambiar sin tocar la de Rudy.
 if (env.BDG_AGENT_KEY) cifrar(env.BDG_AGENT_KEY, 'data.agent.enc.json');
 console.log('ok: dias', data.dias.length, 'ultimo', data.dias.at(-1)?.fecha, 'google', data.reseñas.google?.count, 'yelp', data.reseñas.yelp?.count, 'antes usuarios', data.antes.usuarios);

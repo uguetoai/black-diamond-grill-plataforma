@@ -26,6 +26,7 @@ body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 var(--sans
 .card-login img{width:72px}
 .card-login h1{font:600 2.2rem/1.05 var(--display);margin:10px 0 0;letter-spacing:-.01em}
 .card-login p{margin:0;color:var(--soft);font-size:15px}
+.card-login select{font:16px var(--sans);padding:14px 16px;border:1px solid var(--rule);border-radius:10px;width:100%;background:var(--paper);color:var(--ink)}
 .card-login input{font:16px var(--sans);padding:14px 16px;border:1px solid var(--rule);border-radius:10px;width:100%;background:var(--paper);transition:border-color .15s,box-shadow .15s}
 .card-login input:focus{outline:0;border-color:var(--wine);box-shadow:0 0 0 4px var(--wine-tint);background:#fff}
 .card-login button{font:600 15px var(--sans);padding:14px;border:0;border-radius:10px;background:var(--wine);color:#fff;cursor:pointer;transition:background .15s}
@@ -122,6 +123,7 @@ footer{border-top:1px solid var(--rule);padding:26px 0;font-size:12px;color:var(
     <img src="img/logo.png" alt="Black Diamond Grill">
     <h1>Plataforma</h1>
     <p>Ventas, visitas y reseñas de Black Diamond Grill</p>
+    <select id="usr" aria-label="Nombre" required><option value="">¿Quién eres?</option></select>
     <input type="password" id="pwd" placeholder="Contraseña" aria-label="Contraseña" required>
     <button type="submit">Entrar</button>
     <p class="err" id="err"></p>
@@ -239,15 +241,18 @@ function logo(slug){ const s=document.createElement('img'); if(!slug) return s; 
 function fuentes(){ const f={'p-ventas':['Toast'],'p-web':['Google Analytics 4','ElevenLabs'],'p-resenas':['Google','Yelp'],'p-redes':['Instagram','Facebook','TikTok']};
   Object.entries(f).forEach(([id,names])=>{ const bar=document.createElement('div'); bar.style.cssText='display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin-top:-8px;font-size:13px;color:#6a635a'; bar.append('Fuente:');
     names.forEach(n=>{ const span=document.createElement('span'); span.style.cssText='display:inline-flex;align-items:center'; span.append(logo(LOGO[n]), n); bar.appendChild(span); }); $(id).querySelector('.head').after(bar); }); }
-let D=null, ENC=null;
+let D=null, ENC=null, USR={}, NOMBRE='';
 async function derive(pass,salt){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(pass),'PBKDF2',false,['deriveKey']);
   return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:200000,hash:'SHA-256'},k,{name:'AES-GCM',length:256},false,['decrypt'])}
 async function open(pass){ const key=await derive(pass,b64(ENC.s)); const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:b64(ENC.i)},key,b64(ENC.c)); return JSON.parse(new TextDecoder().decode(pt)) }
 async function entrar(){ $('login').hidden=true; $('app').hidden=false; fuentes(); drawAll(); }
 function ok(){ return sessionStorage.getItem('bdg-ok')==='1' }
-fetch('data.enc.json').then(r=>r.json()).then(j=>{ENC=j; if(ok()) unlock(sessionStorage.getItem('bdg-pw')); else $('login').hidden=false;});
+Promise.all([fetch('data.enc.json').then(r=>r.json()),fetch('acceso.json').then(r=>r.ok?r.json():{}).catch(()=>({}))]).then(([j,a])=>{ENC=j;USR=a;
+  Object.entries(USR).forEach(([id,u])=>{const o=document.createElement('option');o.value=id;o.textContent=u.nombre;$('usr').appendChild(o)});
+  NOMBRE=sessionStorage.getItem('bdg-nombre')||''; if(ok()) unlock(sessionStorage.getItem('bdg-pw')); else $('login').hidden=false;});
+async function llave(id,pass){const u=USR[id]; if(!u) throw new Error(); const k=await derive(pass,b64(u.s)); return new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:b64(u.i)},k,b64(u.c)))}
 async function unlock(pass){ try{ D=await open(pass); sessionStorage.setItem('bdg-ok','1'); sessionStorage.setItem('bdg-pw',pass); entrar(); }catch(e){ sessionStorage.removeItem('bdg-ok'); $('login').hidden=false; $('err').textContent='Contraseña incorrecta'; } }
-$('loginForm').addEventListener('submit',e=>{e.preventDefault(); unlock($('pwd').value)});
+$('loginForm').addEventListener('submit',async e=>{e.preventDefault(); const id=$('usr').value; try{ const m=await llave(id,$('pwd').value); NOMBRE=USR[id].nombre; sessionStorage.setItem('bdg-nombre',NOMBRE); unlock(m); }catch(_){ $('err').textContent=L('Nombre o contraseña incorrectos','Wrong name or password'); }});
 $('salir').addEventListener('click',()=>{ReviewsGrowthUI.clear();D=null;$('app').hidden=true;sessionStorage.clear();location.reload()});
 const TABS=['resumen','ventas','web','resenas','redes','sistema'];
 document.querySelectorAll('.tabs button').forEach(b=>b.addEventListener('click',()=>{
@@ -398,7 +403,7 @@ function drawResumen(){ drawSemanal();
   $('f1').innerHTML=num(a.usuarios)+deltaEl(a.usuarios,a.prev&&a.prev.usuarios);
   const l1=[]; for(const [p,n] of [['google','Google'],['yelp','Yelp']]){const r=ReviewsGrowth.metric(rs[p],'rating'),c=ReviewsGrowth.metric(rs[p],'count'); l1.push([n, r===null?L('Sin dato','No data'):r+' ★ · '+num(c)]);}
   const hr=+new Date().toLocaleString('en-US',{hour:'numeric',hour12:false,timeZone:'America/Los_Angeles'});
-  $('h-saludo').textContent=(hr<12?L('Buenos días','Good morning'):hr<19?L('Buenas tardes','Good afternoon'):L('Buenas noches','Good evening'))+', Rudy';
+  $('h-saludo').textContent=(hr<12?L('Buenos días','Good morning'):hr<19?L('Buenas tardes','Good afternoon'):L('Buenas noches','Good evening'))+(NOMBRE?', '+NOMBRE:'');
   $('h-fecha').textContent=new Date().toLocaleDateString(LANG==='en'?'en-US':'es',{weekday:'long',day:'numeric',month:'long',timeZone:'America/Los_Angeles'});
   const gr=ReviewsGrowth.metric(rs.google,'rating');
   $('h-linea').textContent=L(num(a.usuarios)+' personas visitaron la web en 30 días'+(gr!==null?' · Google '+gr+' ★':'')+'.', num(a.usuarios)+' people visited the website in 30 days'+(gr!==null?' · Google '+gr+' ★':'')+'.');
